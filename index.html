@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>HVAC & Refrig BOQ Estimator</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>HVAC & Refrig BOQ Estimator</h1>
+      <div id="dbStatus" class="status loading">กำลังเชื่อมต่อ Google Sheet...</div>
+    </header>
+
+    <!-- ส่วนตั้งค่าโปรเจค -->
+    <section class="card">
+      <h2>1. ข้อมูลโปรเจค</h2>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="projectName">ชื่อโปรเจค / หน้างาน</label>
+          <input type="text" id="projectName" placeholder="เช่น งานเดินท่อน้ำเย็น โรงหนังชั้น 3">
+        </div>
+        <div class="form-group small">
+          <label for="wastePercent">เผื่อเสีย (Waste %)</label>
+          <input type="number" id="wastePercent" value="10" min="0" max="50">
+        </div>
+      </div>
+    </section>
+
+    <!-- ส่วนเพิ่มรายการท่อ -->
+    <section class="card">
+      <h2>2. เพิ่มรายการท่อน้ำเย็น & ฉนวน</h2>
+      <div class="form-row">
+        <div class="form-group">
+          <label for="pipeSize">ขนาดท่อ (นิ้ว)</label>
+          <select id="pipeSize">
+            <option value="1">ท่อขนาด 1"</option>
+            <option value="2">ท่อขนาด 2"</option>
+            <option value="3">ท่อขนาด 3"</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="pipeLength">ความยาวรวม (เมตร)</label>
+          <input type="number" id="pipeLength" placeholder="เช่น 120" min="1">
+        </div>
+        <div class="form-group btn-align">
+          <button id="addBtn" class="btn primary">+ เพิ่มรายการ</button>
+        </div>
+      </div>
+
+      <!-- แสดงรายการท่อที่เพิ่มเข้าไป -->
+      <ul id="inputList" class="input-list"></ul>
+    </section>
+
+    <!-- ส่วนตารางสรุป BOQ -->
+    <section class="card">
+      <h2>3. ตารางสรุปวัสดุและราคา (BOQ)</h2>
+      <div class="table-wrapper">
+        <table>
+          <thead>
+            <tr>
+              <th>รายการวัสดุ</th>
+              <th class="num">จำนวน</th>
+              <th>หน่วย</th>
+              <th class="num">ค่าของ/หน่วย</th>
+              <th class="num">ค่าแรง/หน่วย</th>
+              <th class="num">รวม (บาท)</th>
+            </tr>
+          </thead>
+          <tbody id="boqTableBody">
+            <tr>
+              <td colspan="6" class="empty">ยังไม่มีรายการ กรุณาเพิ่มขนาดท่อด้านบน</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="summary-box">
+        <div>รวมค่าวัสดุ: <strong id="totalMaterial">0</strong> บาท</div>
+        <div>รวมค่าแรง: <strong id="totalLabor">0</strong> บาท</div>
+        <div class="grand-total">ยอดรวมสุทธิ: <strong id="grandTotal">0</strong> บาท</div>
+      </div>
+
+      <div class="actions">
+        <button id="copyLineBtn" class="btn secondary">คัดลอกส่ง LINE</button>
+        <button id="saveSheetBtn" class="btn success">บันทึกลง Google Sheet</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
