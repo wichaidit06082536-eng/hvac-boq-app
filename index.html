@@ -1,94 +1,43 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="th">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>HVAC & Refrig BOQ Estimator</title>
-  <link rel="stylesheet" href="style.css">
-</head>
-<body>
-  <div class="container">
-    <header>
-      <h1>HVAC & Refrig BOQ Estimator</h1>
-      <div id="dbStatus" class="status loading">กำลังเชื่อมต่อ Google Sheet...</div>
-    </header>
-
-    <!-- ส่วนตั้งค่าโปรเจค -->
-    <section class="card">
-      <h2>1. ข้อมูลโปรเจค</h2>
-      <div class="form-row">
-        <div class="form-group">
-          <label for="projectName">ชื่อโปรเจค / หน้างาน</label>
-          <input type="text" id="projectName" placeholder="เช่น งานเดินท่อน้ำเย็น โรงหนังชั้น 3">
-        </div>
-        <div class="form-group small">
-          <label for="wastePercent">เผื่อเสีย (Waste %)</label>
-          <input type="number" id="wastePercent" value="10" min="0" max="50">
-        </div>
-      </div>
-    </section>
-
-    <!-- ส่วนเพิ่มรายการท่อ -->
-    <section class="card">
-      <h2>2. เพิ่มรายการท่อน้ำเย็น & ฉนวน</h2>
-      <div class="form-row">
-        <div class="form-group">
-          <label for="pipeSize">ขนาดท่อ (นิ้ว)</label>
-          <select id="pipeSize">
-            <option value="1">ท่อขนาด 1"</option>
-            <option value="2">ท่อขนาด 2"</option>
-            <option value="3">ท่อขนาด 3"</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label for="pipeLength">ความยาวรวม (เมตร)</label>
-          <input type="number" id="pipeLength" placeholder="เช่น 120" min="1">
-        </div>
-        <div class="form-group btn-align">
-          <button id="addBtn" class="btn primary">+ เพิ่มรายการ</button>
-        </div>
-      </div>
-
-      <!-- แสดงรายการท่อที่เพิ่มเข้าไป -->
-      <ul id="inputList" class="input-list"></ul>
-    </section>
-
-    <!-- ส่วนตารางสรุป BOQ -->
-    <section class="card">
-      <h2>3. ตารางสรุปวัสดุและราคา (BOQ)</h2>
-      <div class="table-wrapper">
-        <table>
-          <thead>
-            <tr>
-              <th>รายการวัสดุ</th>
-              <th class="num">จำนวน</th>
-              <th>หน่วย</th>
-              <th class="num">ค่าของ/หน่วย</th>
-              <th class="num">ค่าแรง/หน่วย</th>
-              <th class="num">รวม (บาท)</th>
-            </tr>
-          </thead>
-          <tbody id="boqTableBody">
-            <tr>
-              <td colspan="6" class="empty">ยังไม่มีรายการ กรุณาเพิ่มขนาดท่อด้านบน</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <div class="summary-box">
-        <div>รวมค่าวัสดุ: <strong id="totalMaterial">0</strong> บาท</div>
-        <div>รวมค่าแรง: <strong id="totalLabor">0</strong> บาท</div>
-        <div class="grand-total">ยอดรวมสุทธิ: <strong id="grandTotal">0</strong> บาท</div>
-      </div>
-
-      <div class="actions">
-        <button id="copyLineBtn" class="btn secondary">คัดลอกส่ง LINE</button>
-        <button id="saveSheetBtn" class="btn success">บันทึกลง Google Sheet</button>
-      </div>
-    </section>
-  </div>
-
-  <script src="app.js"></script>
-</body>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HVAC & Refrig BOQ Estimator</title>
+<link rel="stylesheet" href="style.css">
+<header><nav><b><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#00796c"/><path d="M8 24V14Q8 8 14 8H26M16 24V18Q16 16 18 16H26M24 24H26" fill="none" stroke="white" stroke-width="4"/></svg> HVAC BOQ</b>
+<div><span id="dbStatus" class="loading" role="status">กำลังโหลดราคา</span> <button id="retry" hidden>ลองใหม่</button></div></nav></header>
+<main>
+<h1>ประมาณราคางานท่อ</h1>
+<p>คำนวณปริมาณวัสดุและค่าแรงสำหรับระบบปรับอากาศและทำความเย็น</p>
+<div class="layout">
+<section>
+<h2>ข้อมูลโครงการ</h2>
+<label>ชื่อโครงการ<input id="projectName" placeholder="เช่น งานระบบท่อน้ำเย็น อาคาร A"></label>
+<label>เผื่อวัสดุ (%)<input id="wastePercent" type="number" required step="any" min="0" max="50" value="10" aria-describedby="hint"></label>
+<small id="hint">ระบุได้ตั้งแต่ 0 ถึง 50%</small>
+<hr>
+<h2>เพิ่มรายการท่อ</h2>
+<form>
+<label>ขนาดท่อ<select id="pipeSize"><option value="1">1 นิ้ว</option><option value="2">2 นิ้ว</option><option value="3">3 นิ้ว</option></select></label>
+<label>ความยาว (เมตร)<input id="pipeLength" type="number" inputmode="decimal" min="0" step="any" required placeholder="เช่น 12.5"></label>
+<button id="addBtn" class="primary">＋ เพิ่มรายการ</button>
+</form>
+<ul id="inputList"></ul>
+</section>
+<article>
+<div class="summary">
+<div>ยอดรวมประมาณการ<br><strong id="grandTotal">—</strong> บาท</div>
+<div>ค่าวัสดุ<br><b id="totalMaterial">—</b></div>
+<div>ค่าแรง<br><b id="totalLabor">—</b></div>
+</div>
+<section>
+<h2>รายการวัสดุ (BOQ) <small id="count"></small></h2>
+<table><thead><tr><th>รายการ</th><th>จำนวน</th><th>หน่วย</th><th>วัสดุ/หน่วย</th><th>แรง/หน่วย</th><th>รวม (บาท)</th></tr></thead>
+<tbody id="boqTableBody"></tbody></table>
+<p id="notice" role="status"></p>
+<footer><button id="copyLineBtn" disabled>คัดลอกส่ง LINE</button><button class="primary" id="saveSheetBtn" disabled>บันทึกลง Google Sheets</button></footer>
+</section>
+</article>
+</div></main>
+<script src="app.js"></script>
 </html>
