@@ -1,43 +1,151 @@
 <!doctype html>
 <html lang="th">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HVAC & Refrig BOQ Estimator</title>
-<link rel="stylesheet" href="style.css">
-<header><nav><b><svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true"><rect width="34" height="34" rx="9" fill="#00796c"/><path d="M8 24V14Q8 8 14 8H26M16 24V18Q16 16 18 16H26M24 24H26" fill="none" stroke="white" stroke-width="4"/></svg> HVAC BOQ</b>
-<div><span id="dbStatus" class="loading" role="status">กำลังโหลดราคา</span> <button id="retry" hidden>ลองใหม่</button></div></nav></header>
-<main>
-<h1>ประมาณราคางานท่อ</h1>
-<p>คำนวณปริมาณวัสดุและค่าแรงสำหรับระบบปรับอากาศและทำความเย็น</p>
-<div class="layout">
-<section>
-<h2>ข้อมูลโครงการ</h2>
-<label>ชื่อโครงการ<input id="projectName" placeholder="เช่น งานระบบท่อน้ำเย็น อาคาร A"></label>
-<label>เผื่อวัสดุ (%)<input id="wastePercent" type="number" required step="any" min="0" max="50" value="10" aria-describedby="hint"></label>
-<small id="hint">ระบุได้ตั้งแต่ 0 ถึง 50%</small>
-<hr>
-<h2>เพิ่มรายการท่อ</h2>
-<form>
-<label>ขนาดท่อ<select id="pipeSize"><option value="1">1 นิ้ว</option><option value="2">2 นิ้ว</option><option value="3">3 นิ้ว</option></select></label>
-<label>ความยาว (เมตร)<input id="pipeLength" type="number" inputmode="decimal" min="0" step="any" required placeholder="เช่น 12.5"></label>
-<button id="addBtn" class="primary">＋ เพิ่มรายการ</button>
-</form>
-<ul id="inputList"></ul>
-</section>
-<article>
-<div class="summary">
-<div>ยอดรวมประมาณการ<br><strong id="grandTotal">—</strong> บาท</div>
-<div>ค่าวัสดุ<br><b id="totalMaterial">—</b></div>
-<div>ค่าแรง<br><b id="totalLabor">—</b></div>
-</div>
-<section>
-<h2>รายการวัสดุ (BOQ) <small id="count"></small></h2>
-<table><thead><tr><th>รายการ</th><th>จำนวน</th><th>หน่วย</th><th>วัสดุ/หน่วย</th><th>แรง/หน่วย</th><th>รวม (บาท)</th></tr></thead>
-<tbody id="boqTableBody"></tbody></table>
-<p id="notice" role="status"></p>
-<footer><button id="copyLineBtn" disabled>คัดลอกส่ง LINE</button><button class="primary" id="saveSheetBtn" disabled>บันทึกลง Google Sheets</button></footer>
-</section>
-</article>
-</div></main>
-<script src="app.js"></script>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>HVAC BOQ Pro • ประมาณราคา</title>
+    <link rel="icon" href="icon.svg" />
+    <link rel="manifest" href="manifest.webmanifest" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="wrap">
+        <b class="brand"
+          ><img src="icon.svg" width="36" alt="" />HVAC BOQ <em>PRO</em></b
+        >
+        <nav id="nav"></nav>
+        <button id="theme" aria-label="เปลี่ยนธีม">
+          <i data-lucide="moon"></i>
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div class="bar">
+        <div>
+          <small id="saveState"></small>
+          <h1 id="title">ประมาณราคางานระบบ</h1>
+        </div>
+        <button id="new"><i data-lucide="plus"></i>โครงการใหม่</button>
+      </div>
+      <div id="stats"></div>
+      <div id="editor">
+        <div class="bar">
+          <span id="status" class="loading" role="status">กำลังโหลดราคา</span
+          ><button id="refresh">
+            <i data-lucide="refresh-cw"></i>โหลดราคา
+          </button>
+        </div>
+        <details class="panel">
+          <summary>รายละเอียดโครงการและลูกค้า</summary>
+          <div class="grid" id="meta"></div>
+        </details>
+        <div class="layout">
+          <div>
+            <section>
+              <h2><i data-lucide="layers"></i> ถอดปริมาณ</h2>
+              <form id="entry" class="grid">
+                <label class="wide">ระบบ<select id="system"></select></label>
+                <label>รายการ<select id="kind"></select></label
+                ><label>วัสดุ<select id="material"></select></label>
+                <label>ขนาด (นิ้ว)<select id="size"></select></label
+                ><label id="insLabel">ฉนวน<select id="ins"></select></label>
+                <label hidden id="unitLabel"
+                  >หน่วย<select id="unit"></select
+                ></label>
+                <label class="wide"
+                  >สเปกเพิ่มเติม<input
+                    id="note"
+                    maxlength="120"
+                    placeholder="เช่น SCH 40 หรือรหัสสินค้า"
+                /></label>
+                <label
+                  ><span id="lengthLabel">ความยาว (ม.)</span
+                  ><input
+                    type="number"
+                    required
+                    step="0.001"
+                    min="0.001"
+                    max="1000000"
+                    inputmode="decimal"
+                    placeholder="0.00"
+                    id="length"
+                /></label>
+                <label
+                  >เผื่อท่อ (%)<input
+                    id="waste"
+                    type="number"
+                    required
+                    min="0"
+                    max="50"
+                    step="any"
+                    inputmode="decimal"
+                /></label>
+                <button class="primary wide" id="add">＋ เพิ่มรายการ</button>
+                <button type="button" hidden id="cancel">ยกเลิก</button>
+              </form>
+              <div class="bar">
+                <b id="lineCount"></b><button id="undo">ย้อนกลับ</button>
+              </div>
+              <div id="lines"></div>
+              <button id="clear" hidden>ล้างรายการทั้งหมด</button>
+            </section>
+          </div>
+          <div>
+            <section>
+              <div class="bar">
+                <h2>รายการวัสดุ <em>BOQ</em></h2>
+                <small>บาท / หน่วย</small>
+              </div>
+              <div class="scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>รายการ</th>
+                      <th>จำนวน</th>
+                      <th>วัสดุ</th>
+                      <th>แรง</th>
+                      <th>รวม</th>
+                    </tr>
+                  </thead>
+                  <tbody id="rows"></tbody>
+                </table>
+              </div>
+              <div id="empty">
+                <img src="pipes.svg" width="156" alt="" />
+                <h3>เริ่มถอดปริมาณงานแรก</h3>
+                เลือกประเภทงาน ระบุจำนวน แล้วกดเพิ่มรายการ<br />แตะชื่อวัสดุในตารางเพื่อใส่ราคาที่ขาด
+              </div>
+              <p id="warning" role="status"></p>
+              <details>
+                <summary>ค่าใช้จ่าย • กำไร • VAT</summary>
+                <div class="grid" id="charges"></div>
+              </details>
+              <div id="totals"></div>
+              <div class="actions" id="actions"></div>
+            </section>
+          </div>
+        </div>
+      </div>
+      <section hidden id="other"></section>
+    </main>
+    <div id="sticky"></div>
+    <div id="toast" role="status" hidden></div>
+    <dialog id="dialog">
+      <form id="popup">
+        <h2 id="dialogTitle"></h2>
+        <div id="fields" class="grid"></div>
+        <div class="actions">
+          <button type="button" id="close">ยกเลิก</button
+          ><button class="primary">ตกลง</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="paper"></div>
+    <script src="vendor/lucide.min.js"></script>
+    <script src="calc.js"></script>
+    <script src="app.js"></script>
+    <script src="export.js"></script>
+  </body>
 </html>
