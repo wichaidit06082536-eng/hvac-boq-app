@@ -1,3 +1,4 @@
+import subprocess,json
 from playwright.sync_api import sync_playwright
 with sync_playwright() as pw:
  b=pw.chromium.launch(executable_path='/usr/bin/chromium')
@@ -41,15 +42,24 @@ with sync_playwright() as pw:
   assert '640.00' not in p.inner_text('#paper')
   sent=[]
   p.unroute('https://script.google.com/**')
+  api=subprocess.Popen(['node','tests/sheets.cjs','--serve'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
   def save(r):
-   sent.append(r.request.method)
-   r.fulfill(json={'status':'success'})
+   if r.request.method=='POST':sent.append(json.loads(r.request.post_data)['action'])
+   print(r.request.post_data or 'GET',file=api.stdin,flush=True)
+   r.fulfill(json=json.loads(api.stdout.readline()))
   p.route('https://script.google.com/**',save)
   p.click('[data-act="sheet"]')
+  p.fill('#sheetKey','fixture-key-1234'*2);p.click('#popup .primary')
   p.wait_for_function("Object.values(db.sent).includes('ok')")
   p.click('[data-act="sheet"]')
   p.wait_for_function("!sending")
-  assert sent==['POST'],sent
+  assert sent==['save'],sent
+  p.click('#refresh');p.wait_for_function("db.remote.PIPE_1.matPrice===451")
+  p.click('[data-act="tab:2"]');p.click('[data-act="history"]')
+  p.click('[data-act="retrieve:0"]')
+  p.wait_for_function('page===1 && result.total===640')
+  assert not p.evaluate("JSON.stringify(localStorage).includes('fixture-key')")
+  api.stdin.close();api.wait()
   p.close()
 from openpyxl import load_workbook
 assert load_workbook('/tmp/testboq.xlsx').active['H3'].data_type=='f'

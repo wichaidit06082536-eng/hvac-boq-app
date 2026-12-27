@@ -485,7 +485,10 @@ function show(n) {
       (team
         ? btn("โหลดข้อมูลทีม", "pull") +
           (team === "editor" ? btn("ส่งข้อมูลขึ้นทีม", "push") : "")
-        : "");
+        : n === 2
+          ? btn("เปิดจาก Google Sheets", "history", "cloud-download") +
+            '<div id="history"></div>'
+          : "");
   }
   if (n === 3) {
     el.innerHTML =
@@ -514,7 +517,9 @@ function show(n) {
                 : db.book[a.code]
                   ? "ในเครื่อง"
                   : "Sheets") +
-              "</small></div>",
+              "</small>" +
+              (!team ? btn("ส่งราคากลาง", "publish:" + a.code) : "") +
+              "</div>",
           )
           .join("") || "ไม่พบข้อมูลราคา";
       lucide.createIcons();
@@ -577,6 +582,11 @@ function settings(el) {
 function status() {
   $("status").classList.toggle("loading", loading);
   $("status").textContent =
+    (sheetKey
+      ? "ใช้รหัสในหน้านี้ • "
+      : privateApi
+        ? "แตะโหลดราคาเพื่อเชื่อมต่อ • "
+        : "") +
     (loading ? "กำลังโหลด • " : db.failed ? "โหลดไม่ได้ • ใช้ข้อมูลในเครื่อง • " : "") +
     (db.updated
       ? "Sheets โหลดเมื่อ " + new Date(db.updated).toLocaleString("th-TH")
@@ -588,12 +598,21 @@ async function refresh() {
   loading = true;
   status();
   try {
-    const res = await fetch(API_URL, {
-      signal: AbortSignal.timeout(15000),
-      cache: "no-store",
-    });
-    const json = await res.json();
-    if (!res.ok || json.status !== "success" || !json.data?.length)
+    const res = sheetKey
+      ? null
+      : await fetch(API_URL, {
+          signal: AbortSignal.timeout(15000),
+          cache: "no-store",
+        });
+    const json = res
+      ? await res.json()
+      : { status: "success", data: await api("prices") };
+    privateApi = json.api === 4 && json.private;
+    if (privateApi) {
+      db.failed = false;
+      return;
+    }
+    if ((res && !res.ok) || json.status !== "success" || !json.data?.length)
       throw Error();
     const price = (x) =>
       (typeof x === "number" || (typeof x === "string" && x.trim())) &&
@@ -617,64 +636,210 @@ async function refresh() {
     db.remote = next;
     db.updated = Date.now();
     db.failed = false;
-  } catch {
+  } catch (err) {
     db.failed = true;
+    if (err.message === "AUTH" || sheetKey) cloudError(err);
+  } finally {
+    loading = false;
+    status();
   }
-  loading = false;
   status();
   save();
   if (page === 1) draw();
   if (page === 3) show(3);
 }
-$("refresh").onclick = refresh;
-async function sheet() {
-  if (sending || !result.valid || team) return;
-  if (!p.name.trim()) return toast("ระบุชื่อโครงการก่อนส่ง");
-  if (!confirm("ส่งต้นทุนและชื่อโครงการไป Google Sheets? ยอดรวมเฉพาะวัสดุและแรง"))
+$("refresh").onclick = async () => {
+  if (sheetKey) return withSheets(refresh);
+  if (loading || sending) return;
+  await refresh();
+  if (!db.failed && privateApi) withSheets(refresh);
+};
+let privateApi = false;
+$("dialog").addEventListener("close", () => {
+  if ($("sheetKey")) $("sheetKey").value = "";
+});
+
+let sheetKey = "",
+  cloudPage = [],
+  offset = 0;
+async function api(action, fields = {}) {
+  const res = await fetch(API_URL, {
+    method: "POST",
+    body: JSON.stringify({ action, ...fields, key: sheetKey }),
+    signal: AbortSignal.timeout(35000),
+  });
+  const data = await res.json();
+  if (data.code === "AUTH") sheetKey = "";
+  if (!res.ok || data.api !== 4 || data.status !== "success")
+    throw Error(data.code || "ERROR");
+  return data.data;
+}
+function cloudError(err) {
+  toast(
+    {
+      AUTH: "ตรวจรหัส BOQ_KEY อีกครั้ง",
+      CONFLICT: "ข้อมูลเปลี่ยนแล้ว กรุณาโหลดใหม่",
+      SIZE: "ข้อมูลเกินขนาดเซลล์ กรุณาแบ่งโครงการ",
+      INVALID: "ตรวจข้อมูลและราคาก่อนส่ง",
+      BUSY: "ชีตกำลังใช้งาน ลองอีกครั้ง",
+      SETUP: "กรุณารัน setupDatabase ก่อน",
+      OLD: "กรุณาอัปเดต Code.gs และ Deploy เวอร์ชันใหม่ก่อน",
+    }[err.message] || "เชื่อมต่อไม่ได้ • ตรวจสิทธิ์และสถานะชีตก่อนลองใหม่",
+  );
+}
+async function withSheets(fn) {
+  if (team || sending) return;
+  if (!sheetKey) {
+    popup(
+      "เชื่อมต่อ Google Sheets",
+      '<label class="wide">BOQ_KEY จาก Script Properties<input type="password" autocomplete="off" id="sheetKey" required minlength="16"></label><small class="wide">จำรหัสเฉพาะหน้านี้ ข้อมูลที่โหลดจะอยู่ในเครื่อง</small>',
+      () => {
+        const secret = $("sheetKey").value.trim();
+        $("sheetKey").value = "";
+        connect(secret, fn);
+      },
+    );
     return;
-  const payload = {
-    projectName: p.name,
-    totalMaterial: result.material,
-    totalLabor: result.labor,
-    grandTotal: rounded(result.material + result.labor),
-    items: result.items,
-  };
+  }
+  await runCloud(fn);
+}
+async function connect(secret, fn) {
+  await runCloud(async () => {
+    // Old doPost treats every request as a new BOQ, so check the protocol before sending anything.
+    const info = await (
+      await fetch(API_URL, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(15000),
+      })
+    ).json();
+    if (info.api !== 4 || !info.private) throw Error("OLD");
+    sheetKey = secret;
+    await fn();
+  });
+}
+async function runCloud(fn) {
+  if (sending) return;
   sending = true;
-  const hash = Array.from(
-    new Uint8Array(
-      await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(JSON.stringify([p.id, payload])),
-      ),
-    ),
-  ).join("-");
-  sending = false;
-  if (db.sent[hash] === "ok") return toast("ส่งข้อมูลชุดนี้ไปแล้ว");
-  if (
-    db.sent[hash] &&
-    !confirm("ตรวจ SavedBOQ แล้วว่าไม่มีรายการนี้? การส่งซ้ำอาจบันทึกซ้ำ")
-  )
-    return;
-  db.sent[hash] = "pending";
-  if (!save()) return;
-  sending = true;
-  draw();
   try {
-    const res = await fetch(API_URL, {
-      method: "POST",
-      body: JSON.stringify({ ...payload, requestId: hash }),
-      signal: AbortSignal.timeout(30000),
-    });
-    if (!res.ok || (await res.json()).status !== "success") throw Error();
-    db.sent[hash] = "ok";
-    toast("บันทึก Google Sheets แล้ว");
-  } catch {
-    toast("ยืนยันไม่ได้ • ตรวจ SavedBOQ ก่อนส่งซ้ำ");
+    await fn();
+  } catch (err) {
+    cloudError(err);
   } finally {
     sending = false;
-    save();
+    status();
     if (page === 1) draw();
   }
+}
+async function sheet() {
+  if (!result.valid || !p.name.trim())
+    return toast("ตรวจชื่อโครงการและราคาก่อนส่ง");
+  const project = structuredClone(p);
+  project.prices = Object.fromEntries(
+    result.items.map(({ qty, ...a }) => [a.code, a]),
+  );
+  const payload = {
+    project,
+    company: db.company,
+    terms: db.terms,
+    total: result.total,
+  };
+  if (
+    !confirm(
+      "บันทึกข้อมูลโครงการ ลูกค้า บริษัท ต้นทุน และราคาสุทธิ " +
+        fmt(result.total) +
+        " บาท ลง Google Sheets?",
+    )
+  )
+    return;
+  await withSheets(async () => {
+    const bytes = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(JSON.stringify(payload)),
+    );
+    const requestId =
+      "rq_" +
+      Array.from(new Uint8Array(bytes), (v) =>
+        v.toString(16).padStart(2, "0"),
+      ).join("");
+    if (db.sent[requestId] === "ok") return toast("ส่งเวอร์ชันนี้แล้ว");
+    const reply = await api("save", { ...payload, requestId });
+    if (reply.total !== payload.total) throw Error("INVALID");
+    db.sent[requestId] = "ok";
+    save();
+    toast(reply.duplicate ? "มีเวอร์ชันนี้ในชีตแล้ว" : "บันทึกยอดสุทธิใน Sheets แล้ว");
+  });
+}
+async function historyPage(start) {
+  const list = await api("list", { offset: start });
+  if (page !== 2) return;
+  cloudPage = list;
+  offset = start;
+  $("history").innerHTML =
+    "<h3>ประวัติบน Google Sheets</h3>" +
+    (list.length ? "" : "ไม่มีรายการ") +
+    list
+      .map(
+        (v, i) =>
+          '<div class="line">' +
+          btn(String(v.name), "retrieve:" + i) +
+          " ฿ " +
+          fmt(Number(v.total)) +
+          "<small>" +
+          esc(v.time) +
+          "</small></div>",
+      )
+      .join("") +
+    (start ? btn("ก่อนหน้า", "backCloud") : "") +
+    (list.length === 40 ? btn("ถัดไป", "nextCloud") : "");
+}
+async function retrieve(i) {
+  const { row, requestId } = cloudPage[i];
+  const data = await api("open", { row, requestId });
+  if (page !== 2) return;
+  if (!data.project) {
+    popup(
+      "ประวัติเดิม • ดูอย่างเดียว",
+      '<textarea class="wide" readonly rows="12">' +
+        esc(data.legacy) +
+        "</textarea>",
+      () => {},
+    );
+    return;
+  }
+  if (!estimate(data.project, data.project.prices).valid)
+    throw Error("INVALID");
+  replace(data.project);
+  if (
+    p === data.project &&
+    (data.company !== db.company || data.terms !== db.terms) &&
+    confirm("ใช้ชื่อบริษัทและเงื่อนไขจากเวอร์ชันนี้แทนค่าในเครื่อง?")
+  ) {
+    db.company = data.company;
+    db.terms = data.terms;
+    save();
+  }
+}
+async function publishPrice(code) {
+  const item = book()[code],
+    previous = db.remote[code] || null;
+  if (item.matPrice == null || item.labPrice == null)
+    return toast("กรอกราคาทั้งสองช่องก่อน");
+  if (
+    !confirm(
+      "ปรับราคากลาง " +
+        item.name +
+        " เป็นวัสดุ " +
+        fmt(item.matPrice) +
+        " และค่าแรง " +
+        fmt(item.labPrice) +
+        " บาท?",
+    )
+  )
+    return;
+  await api("price", { item, previous });
+  db.remote[code] = item;
+  save();
+  toast("อัปเดตราคากลางแล้ว");
 }
 async function sync(push) {
   if (
@@ -777,6 +942,21 @@ document.addEventListener("click", (e) => {
       replace(next);
       break;
     }
+    case "history":
+      withSheets(() => historyPage(0));
+      break;
+    case "backCloud":
+      withSheets(() => historyPage(offset - 40));
+      break;
+    case "nextCloud":
+      withSheets(() => historyPage(offset + 40));
+      break;
+    case "retrieve":
+      withSheets(() => retrieve(i));
+      break;
+    case "publish":
+      withSheets(() => publishPrice(key));
+      break;
     case "sheet":
       sheet();
       break;

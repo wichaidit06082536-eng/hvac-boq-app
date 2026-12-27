@@ -1,4 +1,4 @@
-const cache = "hvac-boq-v3-1";
+const cache = "hvac-boq-v4-2";
 const files = [
   "./",
   "index.html",
